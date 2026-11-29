@@ -148,6 +148,18 @@ input[type=text],textarea{font-size:16px}
   textarea{min-height:160px}
 }
 @media (max-width:380px){#evalbar{width:20px}.coord{font-size:8px}}
+#feedback .fbody{flex:1;min-width:0}
+.bestbtn{flex:none;display:flex;align-items:center;gap:6px;background:#2f4a1f;border:1px solid #81b64c;color:#d6f0bd;font-weight:700;border-radius:10px;padding:8px 12px;min-height:44px}
+.bestbtn:hover{background:#3a5b26}
+.bline .bl{cursor:pointer;border-radius:4px;padding:1px 3px;white-space:nowrap;display:inline-block}
+.bline .bl.first{color:#9fd36b;font-weight:700}
+.bline .bl.on{background:#4a90d9;color:#fff}
+.brow{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+.brow button{min-height:40px;min-width:48px}
+.brow .primary{margin-left:auto}
+body.bestmode #boardCard{outline:2px solid #81b64c;outline-offset:-2px}
+body.bestmode #pTop::after{content:"Engine best line";font-size:11px;font-weight:700;color:#81b64c;border:1px solid #81b64c;border-radius:6px;padding:1px 6px;margin-left:8px}
+@media (max-width:820px){.bestbtn{padding:8px 14px;min-height:48px;font-size:15px}.brow button{min-height:46px;flex:1}.brow .primary{flex:2}}
 </style>
 </head>
 <body>
@@ -487,6 +499,7 @@ async function openGame({pgn, id, userColor, api}){
   let parsed;
   try { parsed = parsePGN(pgn); } catch(e){ alert('Could not parse game: ' + e.message); return; }
   const myRun = ++runToken; engine.stop();
+  BM = null; document.body.classList.remove('bestmode');
   G = Object.assign(parsed, {id, userColor, api});
   currentId = id; document.querySelectorAll('.g').forEach(x => x.classList.toggle('sel', x.dataset.id===id));
   flipped = userColor === 'b';
@@ -628,8 +641,9 @@ function renderPlayers(){
 function sqName(r,c){ return 'abcdefgh'[c] + (8-r); }
 function sqXY(sq){ const f = sq.charCodeAt(0)-97, r = +sq[1]; return flipped ? [7-f+.5, r-1+.5] : [f+.5, 8-r+.5]; }
 function renderBoard(){
-  const g = new Chess(G.fens[cur]); const bd = g.board();
-  const last = cur>0 ? G.moves[cur-1] : null;
+  const lastCls = BM ? null : A.cls[cur-1];
+  const g = new Chess(BM ? BM.fens[BM.step] : G.fens[cur]); const bd = g.board();
+  const last = BM ? (BM.step>0 ? BM.moves[BM.step-1] : null) : (cur>0 ? G.moves[cur-1] : null);
   let html = '';
   for (let vr=0; vr<8; vr++) for (let vc=0; vc<8; vc++){
     const r = flipped ? 7-vr : vr, c = flipped ? 7-vc : vc;
@@ -640,8 +654,9 @@ function renderBoard(){
     if (p){ const k = p.color + p.type; inner = `<img src="${PIECE_URL(p.color+p.type.toUpperCase())}" alt="${UNI[k]}" draggable="false" onerror="this.outerHTML='<div class=uni>${UNI[k]}</div>'">`; }
     if (vc===0) inner += `<span class="coord r">${8-r}</span>`;
     if (vr===7) inner += `<span class="coord f">${'abcdefgh'[c]}</span>`;
-    if (last && last.to===name && A.cls[cur-1]) inner += `<div class="badge">${icon(A.cls[cur-1], '100%')}</div>`;
-    html += `<div class="sq ${light?'l':'d'}${hl?' hl':''}" ${hl&&A.cls[cur-1]?`style="--hc:${CLS[A.cls[cur-1]].c}"`:''}>${inner}</div>`;
+    if (last && last.to===name && lastCls) inner += `<div class="badge">${icon(lastCls, '100%')}</div>`;
+    if (BM && BM.step===1 && last && last.to===name) inner += `<div class="badge">${icon('best', '100%')}</div>`;
+    html += `<div class="sq ${light?'l':'d'}${hl?' hl':''}">${inner}</div>`;
   }
   // arrows
   let arrows = '';
@@ -652,15 +667,21 @@ function renderBoard(){
     return `<g opacity="${op}"><line x1="${x1}" y1="${y1}" x2="${ex}" y2="${ey}" stroke="${color}" stroke-width=".17" stroke-linecap="round"/>
       <polygon points="${x2},${y2} ${ex - uy*0.24},${ey + ux*0.24} ${ex + uy*0.24},${ey - ux*0.24}" fill="${color}"/></g>`;
   };
-  if (last && A.pos[cur-1] && A.pos[cur-1].best && A.cls[cur-1] && !['best','book','brilliant','great'].includes(A.cls[cur-1]) && A.pos[cur-1].best !== uciOf(last))
+  if (BM){
+    // best-line mode: green arrow for the engine's best move (step 0), faint blue arrow for the next move of the line
+    if (BM.step===0) arrows += arrow(uciOf(BM.moves[0]), '#81b64c', .9);
+    else if (BM.step < BM.moves.length) arrows += arrow(uciOf(BM.moves[BM.step]), '#4a90d9', .55);
+  }
+  else if (last && A.pos[cur-1] && A.pos[cur-1].best && A.cls[cur-1] && !['best','book','brilliant','great'].includes(A.cls[cur-1]) && A.pos[cur-1].best !== uciOf(last))
     arrows += arrow(A.pos[cur-1].best, '#81b64c', .85);
-  if ($('showEngine').checked && A.pos[cur] && A.pos[cur].best) arrows += arrow(A.pos[cur].best, '#4a90d9', .8);
+  if (!BM && $('showEngine').checked && A.pos[cur] && A.pos[cur].best) arrows += arrow(A.pos[cur].best, '#4a90d9', .8);
   html += `<svg id="arrows" viewBox="0 0 8 8">${arrows}</svg>`;
   $('board').innerHTML = html;
   // colour last-move squares with classification colour
-  if (last && A.cls[cur-1]) $('board').querySelectorAll('.sq.hl').forEach(s => { s.style.boxShadow = `inset 0 0 0 999px ${CLS[A.cls[cur-1]].c}55`; s.classList.remove('hl'); });
+  const hlColor = BM ? (BM.step===1 ? '#81b64c88' : '#4a90d977') : (lastCls ? CLS[lastCls].c + '55' : null);
+  if (last && hlColor) $('board').querySelectorAll('.sq.hl').forEach(s => { s.style.boxShadow = `inset 0 0 0 999px ${hlColor}`; s.classList.remove('hl'); });
   // eval bar
-  const e = A.pos[cur] && A.pos[cur].eval;
+  const e = BM ? BM.score : (A.pos[cur] && A.pos[cur].eval);
   const ww = e ? winW(e) : 50;
   const fill = $('evalfill'), txt = $('evaltxt');
   if (flipped){ fill.style.top='0'; fill.style.bottom='auto'; } else { fill.style.bottom='0'; fill.style.top='auto'; }
@@ -674,6 +695,7 @@ function renderBoard(){
 }
 function renderFeedback(){
   const el = $('feedback');
+  if (BM){ renderBestFeedback(el); return; }
   if (cur === 0){
     const e = A.pos[0];
     el.innerHTML = `<div><div class="t">Starting position</div><div class="s">${G.openingName ? esc(G.openingName) : ''} ${e ? '· Eval ' + fmtEval(e.eval) : ''}</div>
@@ -694,8 +716,50 @@ function renderFeedback(){
     if (['inaccuracy','mistake','miss','blunder'].includes(c) && pb.lines[0]) extra += `<div class="pv">Best line: ${pvToSan(G.fens[i], pb.lines[0].pv)}</div>`;
   }
   if (pa.lines && pa.lines[0] && ['inaccuracy','mistake','miss','blunder'].includes(c)) extra += `<div class="pv" style="color:#d9a38f">Refutation: ${pvToSan(G.fens[cur], pa.lines[0].pv, 8)}</div>`;
-  el.innerHTML = `<div class="ico">${icon(c, 34)}</div><div><div class="t" style="color:${CLS[c].c}">${moveNo} ${m.san} ${phr}</div><div class="s">${s}</div>${extra}</div>`;
+  const canBest = ['inaccuracy','mistake','miss','blunder'].includes(c) && pb.lines && pb.lines[0] && pb.lines[0].pv.length;
+  el.innerHTML = `<div class="ico">${icon(c, 34)}</div><div class="fbody"><div class="t" style="color:${CLS[c].c}">${moveNo} ${m.san} ${phr}</div><div class="s">${s}</div>${extra}</div>`
+    + (canBest ? `<button class="bestbtn" id="bestBtn" title="Show the best move (b)">${icon('best',20)}<span>Best</span></button>` : '');
+  if (canBest) $('bestBtn').onclick = () => enterBest(i);
 }
+/* ---------- best-line mode: replay the engine's best move + line instead of the played move ---------- */
+let BM = null;
+function enterBest(i){
+  const pb = A.pos[i]; if (!pb || !pb.lines || !pb.lines[0]) return;
+  const g = new Chess(G.fens[i]); const fens = [g.fen()], moves = [];
+  for (const u of pb.lines[0].pv.slice(0, 12)){
+    const m = g.move({from:u.slice(0,2), to:u.slice(2,4), promotion:u[4]}); if (!m) break;
+    moves.push(m); fens.push(g.fen());
+  }
+  if (!moves.length) return;
+  BM = {i, fens, moves, step: 1, score: pb.lines[0].score};
+  document.body.classList.add('bestmode');
+  renderBoard(); renderFeedback();
+}
+function exitBest(){ if (!BM) return; BM = null; document.body.classList.remove('bestmode'); renderBoard(); renderFeedback(); }
+function bestStep(k){ if (!BM) return; BM.step = Math.max(0, Math.min(BM.moves.length, k)); renderBoard(); renderFeedback(); }
+function renderBestFeedback(el){
+  const i = BM.i, played = G.moves[i], c = A.cls[i];
+  const n0 = +G.fens[i].split(' ')[5];
+  const moveNo = played.color==='w' ? n0+'.' : n0+'…';
+  let num = n0, turn = played.color, toks = [];
+  BM.moves.forEach((m, k) => {
+    const pre = turn==='w' ? num+'. ' : (k===0 ? num+'… ' : '');
+    toks.push(`<span class="bl${k+1===BM.step?' on':''}${k===0?' first':''}" data-s="${k+1}">${pre}${m.san}</span>`);
+    if (turn==='b') num++; turn = turn==='w' ? 'b' : 'w';
+  });
+  el.innerHTML = `<div class="ico">${icon('best', 34)}</div><div class="fbody">
+      <div class="t" style="color:#81b64c">Best was ${BM.moves[0].san} (${fmtEval(BM.score)})</div>
+      <div class="s">instead of ${moveNo} ${played.san}${c ? ` <span style="color:${CLS[c].c}">(${CLS[c].label.toLowerCase()})</span>` : ''} · engine line, move ${BM.step}/${BM.moves.length}</div>
+      <div class="pv bline">${toks.join(' ')}</div>
+      <div class="brow"><button id="blPrev" aria-label="Previous move in best line">◀</button><button id="blNext" aria-label="Next move in best line">▶</button><button class="primary" id="exitBest">↩ Back to game</button></div>
+    </div>`;
+  $('blPrev').onclick = () => bestStep(BM.step-1); $('blNext').onclick = () => bestStep(BM.step+1);
+  $('exitBest').onclick = exitBest;
+  el.querySelectorAll('.bl').forEach(sp => sp.onclick = () => bestStep(+sp.dataset.s));
+}
+function navStep(d){ if (BM) bestStep(BM.step + d); else go(cur + d); }
+function navStart(){ if (BM) bestStep(0); else go(0); }
+function navEnd(){ if (BM) bestStep(BM.moves.length); else if (G) go(G.moves.length); }
 function renderGraph(){
   const svg = $('graph');
   const W = Math.round(svg.clientWidth), H = Math.round(svg.clientHeight);
@@ -738,7 +802,7 @@ function renderMoves(){
   el.innerHTML = html;
   const c = el.querySelector('.cur'); if (c && el.clientHeight){ const top = c.offsetTop; if (top < el.scrollTop || top > el.scrollTop + el.clientHeight - 30) el.scrollTop = top - el.clientHeight/2; }
 }
-function go(i){ if (!G) return; cur = Math.max(0, Math.min(G.moves.length, i)); renderBoard(); renderFeedback(); renderGraph(); renderMoves(); }
+function go(i){ if (!G) return; if (BM){ BM = null; document.body.classList.remove('bestmode'); } cur = Math.max(0, Math.min(G.moves.length, i)); renderBoard(); renderFeedback(); renderGraph(); renderMoves(); }
 
 /* ================= events ================= */
 $('loadBtn').onclick = loadUser;
@@ -756,8 +820,8 @@ $('pgnBtn').onclick = () => {
   const col = hd.Black && hd.Black.toLowerCase()===u ? 'b' : 'w';
   openGame({pgn:t, id:'pgn'+h, userColor: col});
 };
-$('bStart').onclick = () => go(0); $('bPrev').onclick = () => go(cur-1);
-$('bNext').onclick = () => go(cur+1); $('bEnd').onclick = () => go(G.moves.length);
+$('bStart').onclick = navStart; $('bPrev').onclick = () => navStep(-1);
+$('bNext').onclick = () => navStep(1); $('bEnd').onclick = navEnd;
 $('bFlip').onclick = () => { flipped = !flipped; renderPlayers(); renderBoard(); };
 $('showEngine').onchange = renderBoard;
 $('cancelBtn').onclick = () => { runToken++; engine.stop(); $('prog').style.display='none'; };
@@ -767,10 +831,12 @@ $('moves').onclick = e => { const m = e.target.closest('.m'); if (m) go(+m.datas
 document.addEventListener('keydown', e => {
   if (!G || ['INPUT','TEXTAREA'].includes(document.activeElement.tagName) && document.activeElement.type!=='range' && document.activeElement.type!=='checkbox') return;
   const k = e.key;
-  if (k==='ArrowLeft'){ go(cur-1); e.preventDefault(); }
-  else if (k==='ArrowRight'){ go(cur+1); e.preventDefault(); }
-  else if (k==='ArrowUp' || k==='Home'){ go(0); e.preventDefault(); }
-  else if (k==='ArrowDown' || k==='End'){ go(G.moves.length); e.preventDefault(); }
+  if (k==='Escape' && BM){ exitBest(); e.preventDefault(); }
+  else if (k==='b' && !BM && $('bestBtn')){ $('bestBtn').click(); }
+  else if (k==='ArrowLeft'){ navStep(-1); e.preventDefault(); }
+  else if (k==='ArrowRight'){ navStep(1); e.preventDefault(); }
+  else if (k==='ArrowUp' || k==='Home'){ navStart(); e.preventDefault(); }
+  else if (k==='ArrowDown' || k==='End'){ navEnd(); e.preventDefault(); }
   else if (k==='f'){ $('bFlip').click(); }
 });
 let rsT; window.addEventListener('resize', () => { clearTimeout(rsT); rsT = setTimeout(() => { if (G) renderGraph(); }, 100); });
@@ -803,7 +869,7 @@ document.querySelectorAll('#mtabs button').forEach(b => b.onclick = () => {
   bd.addEventListener('touchend', e => {
     if (!active || !G) return; active = false;
     const t = e.changedTouches[0]; const dx = t.clientX - sx, dy = t.clientY - sy;
-    if (Math.abs(dx) > 35 && Math.abs(dx) > 1.5*Math.abs(dy) && Date.now() - t0 < 800) go(cur + (dx < 0 ? 1 : -1));
+    if (Math.abs(dx) > 35 && Math.abs(dx) > 1.5*Math.abs(dy) && Date.now() - t0 < 800) navStep(dx < 0 ? 1 : -1);
   }, {passive:true});
 })();
 
